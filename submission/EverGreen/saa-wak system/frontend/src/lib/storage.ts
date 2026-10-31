@@ -1,4 +1,4 @@
-import { User, Crop, Market, PriceRecord, Listing, Alert } from '../types';
+import { User, Crop, Market, PriceRecord, Listing, Alert, StockItem } from '../types';
 import {
   SEED_USERS,
   SEED_CROPS,
@@ -6,6 +6,7 @@ import {
   SEED_PRICES,
   SEED_LISTINGS,
   SEED_ALERTS,
+  SEED_STOCK_ITEMS,
 } from '../data/seedData';
 
 const STORAGE_KEYS = {
@@ -15,6 +16,7 @@ const STORAGE_KEYS = {
   PRICES: 'saawak_prices_v1',
   LISTINGS: 'saawak_listings_v1',
   ALERTS: 'saawak_alerts_v1',
+  STOCK: 'saawak_stock_v1',
   CURRENT_USER_ID: 'saawak_active_user_id_v1',
   HAS_ONBOARDED: 'saawak_has_onboarded_v1',
 };
@@ -74,6 +76,14 @@ export function saveAlerts(alerts: Alert[]): void {
   setStored(STORAGE_KEYS.ALERTS, alerts);
 }
 
+export function loadStockItems(): StockItem[] {
+  return getStored<StockItem[]>(STORAGE_KEYS.STOCK, SEED_STOCK_ITEMS);
+}
+
+export function saveStockItems(items: StockItem[]): void {
+  setStored(STORAGE_KEYS.STOCK, items);
+}
+
 export function getActiveUserId(): string {
   return localStorage.getItem(STORAGE_KEYS.CURRENT_USER_ID) || 'user-01'; // Default: Demo Farmer Wadero Ali
 }
@@ -97,5 +107,6 @@ export function resetAllToSeedData(): void {
   setStored(STORAGE_KEYS.PRICES, SEED_PRICES);
   setStored(STORAGE_KEYS.LISTINGS, SEED_LISTINGS);
   setStored(STORAGE_KEYS.ALERTS, SEED_ALERTS);
+  setStored(STORAGE_KEYS.STOCK, SEED_STOCK_ITEMS);
   localStorage.setItem(STORAGE_KEYS.CURRENT_USER_ID, 'user-01');
 }

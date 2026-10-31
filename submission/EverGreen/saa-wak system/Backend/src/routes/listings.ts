@@ -183,10 +183,11 @@ router.post(
   }
 );
 
-// PATCH /listings/:id — owner only
+// PATCH /listings/:id — authenticated farmers only, owner only
 router.patch(
   '/:id',
   authenticate,
+  requireRole('farmer'),
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const id = req.params.id as string;
@@ -228,10 +229,11 @@ router.patch(
   }
 );
 
-// DELETE /listings/:id — owner only
+// DELETE /listings/:id — authenticated farmers only, owner only
 router.delete(
   '/:id',
   authenticate,
+  requireRole('farmer'),
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const id = req.params.id as string;

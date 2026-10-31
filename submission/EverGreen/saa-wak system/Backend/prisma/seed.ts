@@ -9,11 +9,17 @@ import bcrypt from 'bcryptjs';
 
 const prisma = new PrismaClient();
 
-// ── Dates: 14 consecutive days ending today(ish) ─────────────
-const BASE_DATE = new Date('2026-10-08');
-const DATES: Date[] = Array.from({ length: 14 }, (_, i) => {
-  const d = new Date(BASE_DATE);
-  d.setDate(d.getDate() + i);
+// ── Dates: 14 consecutive days ending today ───────────────────
+// Anchored to the current date so the price series never goes stale.
+// Dates are built as UTC-midnight timestamps (matching the @db.Date
+// column semantics) using local calendar components.
+const DAYS_OF_HISTORY = 14;
+const now = new Date();
+const pad = (n: number) => String(n).padStart(2, '0');
+const todayStr = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+const DATES: Date[] = Array.from({ length: DAYS_OF_HISTORY }, (_, i) => {
+  const d = new Date(`${todayStr}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() - (DAYS_OF_HISTORY - 1 - i));
   return d;
 });
 
@@ -33,20 +39,20 @@ const USERS = [
 const DEMO_PASSWORD = 'Demo@1234'; // All demo users share this password
 
 const CROPS = [
-  { id: 'crop-wheat',     name: 'Wheat (گندم)',              sindhiName: 'ڪڻڪ',         category: CropCategory.Grains,    unit: 'PKR per 40 kg', symbol: '🌾', description: 'Sindh staple golden grain, fresh harvest sample data.' },
-  { id: 'crop-rice',      name: 'Basmati Rice (چانوَن)',     sindhiName: 'چانور',         category: CropCategory.Grains,    unit: 'PKR per 40 kg', symbol: '🍚', description: 'Long-grain aromatic rice cultivated across northern & central Sindh.' },
-  { id: 'crop-cotton',    name: 'Seed Cotton / Phutti (ڪپھ)', sindhiName: 'ڪپهه',        category: CropCategory.CashCrops, unit: 'PKR per 40 kg', symbol: '☁️', description: 'High-grade Sindh cotton crop vital for local textile ginneries.' },
-  { id: 'crop-sugarcane', name: 'Sugarcane (ڪمند)',          sindhiName: 'ڪمند',          category: CropCategory.CashCrops, unit: 'PKR per 40 kg', symbol: '🎋', description: 'Juicy commercial canes supplying mills across Lower & Upper Sindh.' },
-  { id: 'crop-onion',     name: 'Red Onion (بصر)',           sindhiName: 'بصر',           category: CropCategory.Vegetables, unit: 'PKR per 40 kg', symbol: '🧅', description: 'Pungent red onion crop harvested extensively in southern Sindh.' },
-  { id: 'crop-tomato',    name: 'Farm Tomato (ٽماٽر)',       sindhiName: 'ٽماٽر',         category: CropCategory.Vegetables, unit: 'PKR per 40 kg', symbol: '🍅', description: 'Crisp field-grown tomatoes with fluctuating daily market prices.' },
-  { id: 'crop-chilli',    name: 'Red Chilli (ڳاڙهي مرچ)',   sindhiName: 'ڳاڙهي مرچ',   category: CropCategory.Spices,    unit: 'PKR per 40 kg', symbol: '🌶️', description: 'Famous Kunri / Mirpur Khas sun-dried premium red chillies.' },
-  { id: 'crop-mango',     name: 'Sindhri Mango (سنڌڙي انب)', sindhiName: 'سنڌڙي انب',  category: CropCategory.Fruits,    unit: 'PKR per 40 kg', symbol: '🥭', description: 'Queen of mangoes from Mirpur Khas and Tando Allahyar orchards.' },
+  { id: 'crop-wheat',     name: 'Wheat (گندم)',              sindhiName: 'گندم',         category: CropCategory.Grains,    unit: 'PKR per 40 kg', symbol: '🌾', description: 'Sindh staple golden grain, fresh harvest sample data.' },
+  { id: 'crop-rice',      name: 'Basmati Rice (باسمتی چاول)', sindhiName: 'باسمتی چاول', category: CropCategory.Grains,    unit: 'PKR per 40 kg', symbol: '🍚', description: 'Long-grain aromatic rice cultivated across northern & central Sindh.' },
+  { id: 'crop-cotton',    name: 'Seed Cotton / Phutti (کپاس / پھٹی)', sindhiName: 'کپاس (پھٹی)', category: CropCategory.CashCrops, unit: 'PKR per 40 kg', symbol: '☁️', description: 'High-grade Sindh cotton crop vital for local textile ginneries.' },
+  { id: 'crop-sugarcane', name: 'Sugarcane (گنا)',          sindhiName: 'گنا',          category: CropCategory.CashCrops, unit: 'PKR per 40 kg', symbol: '🎋', description: 'Juicy commercial canes supplying mills across Lower & Upper Sindh.' },
+  { id: 'crop-onion',     name: 'Red Onion (پیاز)',           sindhiName: 'لال پیاز',      category: CropCategory.Vegetables, unit: 'PKR per 40 kg', symbol: '🧅', description: 'Pungent red onion crop harvested extensively in southern Sindh.' },
+  { id: 'crop-tomato',    name: 'Farm Tomato (ٹماٹر)',       sindhiName: 'ٹماٹر',        category: CropCategory.Vegetables, unit: 'PKR per 40 kg', symbol: '🍅', description: 'Crisp field-grown tomatoes with fluctuating daily market prices.' },
+  { id: 'crop-chilli',    name: 'Red Chilli (سرخ مرچ)',      sindhiName: 'سرخ مرچ',      category: CropCategory.Spices,    unit: 'PKR per 40 kg', symbol: '🌶️', description: 'Famous Kunri / Mirpur Khas sun-dried premium red chillies.' },
+  { id: 'crop-mango',     name: 'Sindhri Mango (سندھڑی آم)', sindhiName: 'سندھڑی آم',    category: CropCategory.Fruits,    unit: 'PKR per 40 kg', symbol: '🥭', description: 'Queen of mangoes from Mirpur Khas and Tando Allahyar orchards.' },
 ];
 
 const MARKETS = [
-  { id: 'market-hyd', name: 'Hyderabad Mandi',               sindhiName: 'حيدرآباد منڊي',       district: 'Hyderabad',  province: 'Sindh', distanceKmApprox: 0 },
-  { id: 'market-suk', name: 'Sukkur Grain & Fruit Market',   sindhiName: 'سکر اَن ۽ ميوو مارڪيٽ', district: 'Sukkur',    province: 'Sindh', distanceKmApprox: 310 },
-  { id: 'market-mpk', name: 'Mirpur Khas Agricultural Market', sindhiName: 'ميرپورخاص زراعت منڊي', district: 'Mirpur Khas', province: 'Sindh', distanceKmApprox: 68 },
+  { id: 'market-hyd', name: 'Hyderabad Mandi',               sindhiName: 'حیدرآباد منڈی',             district: 'Hyderabad',  province: 'Sindh', distanceKmApprox: 0 },
+  { id: 'market-suk', name: 'Sukkur Grain & Fruit Market',   sindhiName: 'سکھر غلہ اور فروٹ مارکیٹ', district: 'Sukkur',     province: 'Sindh', distanceKmApprox: 310 },
+  { id: 'market-mpk', name: 'Mirpur Khas Agricultural Market', sindhiName: 'میرپورخاص زرعی منڈی',   district: 'Mirpur Khas', province: 'Sindh', distanceKmApprox: 68 },
 ];
 
 // Price waves — 14 day series per crop (Hyderabad baseline)
@@ -120,6 +126,13 @@ async function main() {
   console.log(`  ✓ ${MARKETS.length} markets`);
 
   // ── Prices (336 records) ───────────────────────────────────
+  // Sliding window: purge rows older than the 14-day window so
+  // repeated reseeds keep exactly 336 fresh records.
+  const { count: purged } = await prisma.price.deleteMany({
+    where: { date: { lt: DATES[0] } },
+  });
+  if (purged > 0) console.log(`  🧹 Purged ${purged} stale price record(s) older than ${DATE_STRINGS[0]}`);
+
   console.log('  Seeding 336 price records...');
   let priceCount = 0;
   for (const crop of CROPS) {
@@ -193,6 +206,53 @@ async function main() {
     });
   }
   console.log(`  ✓ ${ALERTS.length} alerts`);
+
+  // ── Stock Items ───────────────────────────────────────────
+  console.log('  Seeding stock items...');
+  const STOCK_ITEMS = [
+    // Farmer 1 (Wadero Ali Nawaz, Hyderabad)
+    { id: 'stock-01', userId: 'user-01', cropId: 'crop-wheat', quantity: 450, initialQuantity: 500, unit: 'PKR per 40 kg', grade: ListingGrade.GradeA, storageLocation: 'Farm Silo #1 (Tando Jam Farm)', storedDate: new Date('2026-10-10'), costPerUnit: 3850, minThreshold: 80, status: 'in_storage' as any, lotNumber: 'LOT-WHT-2026-01', notes: 'Fresh season amber grain, moisture 10.5%, kept in ventilated steel silo.' },
+    { id: 'stock-02', userId: 'user-01', cropId: 'crop-onion', quantity: 280, initialQuantity: 400, unit: 'PKR per 40 kg', grade: ListingGrade.GradeA, storageLocation: 'Matli Covered Godown #3', storedDate: new Date('2026-10-14'), costPerUnit: 2600, minThreshold: 60, status: 'in_storage' as any, lotNumber: 'LOT-ONN-2026-04', notes: 'Cured red onions in breathable polypropylene net bags.' },
+    { id: 'stock-03', userId: 'user-01', cropId: 'crop-cotton', quantity: 35, initialQuantity: 200, unit: 'PKR per 40 kg', grade: ListingGrade.ExportQuality, storageLocation: 'Hyderabad Mandi Warehouse', storedDate: new Date('2026-10-12'), costPerUnit: 7900, minThreshold: 50, status: 'low_stock' as any, lotNumber: 'LOT-CTN-2026-02', notes: 'High-grade cotton bales. Stock depleted down to 35 maunds - rest listed on market.' },
+
+    // Farmer 2 (Bachal Khan Brohi, Mirpur Khas)
+    { id: 'stock-04', userId: 'user-02', cropId: 'crop-chilli', quantity: 140, initialQuantity: 150, unit: 'PKR per 40 kg', grade: ListingGrade.ExportQuality, storageLocation: 'Kunri Sun-Dry Yard & Shed', storedDate: new Date('2026-10-15'), costPerUnit: 17200, minThreshold: 25, status: 'in_storage' as any, lotNumber: 'LOT-CHL-2026-01', notes: 'Sun-dried Longi red chillies, vibrant red color, sorted stemless.' },
+    { id: 'stock-05', userId: 'user-02', cropId: 'crop-mango', quantity: 95, initialQuantity: 120, unit: 'PKR per 40 kg', grade: ListingGrade.GradeA, storageLocation: 'Mirpur Khas Controlled Atmosphere Cold Store', storedDate: new Date('2026-10-18'), costPerUnit: 6100, minThreshold: 30, status: 'in_storage' as any, lotNumber: 'LOT-MNG-2026-09', notes: 'Late-season Sindhri crate stock stored at 12°C humidity controlled.' },
+
+    // Farmer 3 (Gulzar Ahmed Soomro, Sukkur)
+    { id: 'stock-06', userId: 'user-03', cropId: 'crop-rice', quantity: 600, initialQuantity: 650, unit: 'PKR per 40 kg', grade: ListingGrade.ExportQuality, storageLocation: 'Sukkur Canal Godown A', storedDate: new Date('2026-10-09'), costPerUnit: 4800, minThreshold: 100, status: 'in_storage' as any, lotNumber: 'LOT-RIC-2026-03', notes: 'Super Basmati paddy grain ready for mill processing or mandi distribution.' },
+    { id: 'stock-07', userId: 'user-03', cropId: 'crop-sugarcane', quantity: 1200, initialQuantity: 1200, unit: 'PKR per 40 kg', grade: ListingGrade.Standard, storageLocation: 'Ghotki Road Staging Yard', storedDate: new Date('2026-10-20'), costPerUnit: 440, minThreshold: 200, status: 'in_storage' as any, lotNumber: 'LOT-SGC-2026-01', notes: 'Fresh harvested sugarcanes, scheduled for transport to crushing mills.' },
+
+    // Buyer 1 (Tariq Mehmood Traders, Hyderabad)
+    { id: 'stock-08', userId: 'user-04', cropId: 'crop-wheat', quantity: 820, initialQuantity: 1000, unit: 'PKR per 40 kg', grade: ListingGrade.GradeA, storageLocation: 'Latifabad Central Terminal Silo', storedDate: new Date('2026-10-08'), costPerUnit: 4120, minThreshold: 200, status: 'in_storage' as any, lotNumber: 'PROC-WHT-0881', notes: 'Commercial grain reserve for wholesale delivery to Karachi mills.' },
+    { id: 'stock-09', userId: 'user-04', cropId: 'crop-rice', quantity: 410, initialQuantity: 500, unit: 'PKR per 40 kg', grade: ListingGrade.ExportQuality, storageLocation: 'Kotri Industrial Area Depot', storedDate: new Date('2026-10-11'), costPerUnit: 5120, minThreshold: 100, status: 'in_storage' as any, lotNumber: 'PROC-RIC-0922', notes: 'Cleaned Basmati consignment for export packaging.' },
+    { id: 'stock-10', userId: 'user-04', cropId: 'crop-tomato', quantity: 18, initialQuantity: 80, unit: 'PKR per 40 kg', grade: ListingGrade.Standard, storageLocation: 'Hyderabad Mandi Cold Room #2', storedDate: new Date('2026-10-21'), costPerUnit: 2280, minThreshold: 30, status: 'low_stock' as any, lotNumber: 'PROC-TOM-1104', notes: 'Perishable stock. Low stock remaining (18 crates) - reorder recommended.' },
+
+    // Buyer 2 (Sajjad Agro Commodities, Sukkur)
+    { id: 'stock-11', userId: 'user-05', cropId: 'crop-cotton', quantity: 520, initialQuantity: 600, unit: 'PKR per 40 kg', grade: ListingGrade.ExportQuality, storageLocation: 'Sukkur Bypass Ginnery Yard', storedDate: new Date('2026-10-06'), costPerUnit: 8400, minThreshold: 120, status: 'in_storage' as any, lotNumber: 'PROC-CTN-0412', notes: 'Ginned bales awaiting textile plant contract fulfillment.' },
+    { id: 'stock-12', userId: 'user-05', cropId: 'crop-wheat', quantity: 340, initialQuantity: 400, unit: 'PKR per 40 kg', grade: ListingGrade.GradeB, storageLocation: 'Rohri Rail Terminal Godown', storedDate: new Date('2026-10-13'), costPerUnit: 4180, minThreshold: 80, status: 'in_storage' as any, lotNumber: 'PROC-WHT-0518', notes: 'Feed grade wheat consignment for regional poultry feed manufacturing.' },
+
+    // Buyer 3 (Mumtaz Wholesale Mandi, Mirpur Khas)
+    { id: 'stock-13', userId: 'user-06', cropId: 'crop-chilli', quantity: 160, initialQuantity: 180, unit: 'PKR per 40 kg', grade: ListingGrade.ExportQuality, storageLocation: 'Mirpur Wholesale Depot Shed 1', storedDate: new Date('2026-10-14'), costPerUnit: 18400, minThreshold: 40, status: 'in_storage' as any, lotNumber: 'PROC-CHL-0301', notes: 'Kunri Longi variety stocked for spice extraction and export traders.' },
+    { id: 'stock-14', userId: 'user-06', cropId: 'crop-onion', quantity: 45, initialQuantity: 250, unit: 'PKR per 40 kg', grade: ListingGrade.GradeA, storageLocation: 'Mirpur Central Wholesale Shed', storedDate: new Date('2026-10-16'), costPerUnit: 3100, minThreshold: 50, status: 'low_stock' as any, lotNumber: 'PROC-ONN-0720', notes: 'Daily supply to retail vendors; critical low stock reached.' }
+  ];
+
+  for (const s of STOCK_ITEMS) {
+    await prisma.stockItem.upsert({
+      where: { id: s.id },
+      update: {
+        quantity: s.quantity,
+        initialQuantity: s.initialQuantity,
+        storageLocation: s.storageLocation,
+        costPerUnit: s.costPerUnit,
+        minThreshold: s.minThreshold,
+        status: s.status,
+        notes: s.notes,
+      },
+      create: s,
+    });
+  }
+  console.log(`  ✓ ${STOCK_ITEMS.length} stock items (farmers & buyers)`);
 
   console.log('\n✅ Seed complete!');
   console.log('   Demo login credentials (all users):');

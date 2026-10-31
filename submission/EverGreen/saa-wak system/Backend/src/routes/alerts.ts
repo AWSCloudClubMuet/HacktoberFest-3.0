@@ -1,7 +1,7 @@
 import { Router, Request, Response, NextFunction } from 'express';
 import { Decimal } from '@prisma/client/runtime/library';
 import prisma from '../lib/prisma';
-import { authenticate } from '../middleware/auth';
+import { authenticate, requireRole } from '../middleware/auth';
 import { CreateAlertSchema, UpdateAlertSchema } from '../lib/validation';
 import { notFoundError, forbiddenError, validationError } from '../lib/errors';
 
@@ -36,6 +36,9 @@ export function clearUserAlertsCache(userId?: string) {
 // All alert routes require authentication
 router.use(authenticate);
 
+// Alert mutations (create/update/delete) are farmer-only per PRD FR-04
+const farmerOnly = requireRole('farmer');
+
 // GET /alerts — user's own alerts only
 router.get('/', async (req: Request, res: Response, next: NextFunction) => {
   try {
@@ -58,8 +61,8 @@ router.get('/', async (req: Request, res: Response, next: NextFunction) => {
   }
 });
 
-// POST /alerts
-router.post('/', async (req: Request, res: Response, next: NextFunction) => {
+// POST /alerts — farmers only
+router.post('/', farmerOnly, async (req: Request, res: Response, next: NextFunction) => {
   try {
     const parsed = CreateAlertSchema.safeParse(req.body);
     if (!parsed.success) throw validationError('Validation failed', parsed.error.issues);
@@ -92,8 +95,8 @@ router.post('/', async (req: Request, res: Response, next: NextFunction) => {
   }
 });
 
-// PATCH /alerts/:id
-router.patch('/:id', async (req: Request, res: Response, next: NextFunction) => {
+// PATCH /alerts/:id — farmers only, owner only
+router.patch('/:id', farmerOnly, async (req: Request, res: Response, next: NextFunction) => {
   try {
     const id = req.params.id as string;
     const alert = await prisma.alert.findUnique({ where: { id } });
@@ -131,8 +134,8 @@ router.patch('/:id', async (req: Request, res: Response, next: NextFunction) => 
   }
 });
 
-// DELETE /alerts/:id
-router.delete('/:id', async (req: Request, res: Response, next: NextFunction) => {
+// DELETE /alerts/:id — farmers only, owner only
+router.delete('/:id', farmerOnly, async (req: Request, res: Response, next: NextFunction) => {
   try {
     const id = req.params.id as string;
     const alert = await prisma.alert.findUnique({ where: { id } });

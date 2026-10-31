@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { User } from '../types';
+import { useLanguage } from '../context/LanguageContext';
 import {
   LayoutDashboard,
   TrendingUp,
@@ -15,6 +16,8 @@ import {
   ChevronDown,
   MessageSquare,
   Sparkles,
+  Boxes,
+  Languages,
 } from 'lucide-react';
 
 export type NavTab =
@@ -22,6 +25,7 @@ export type NavTab =
   | 'prices'
   | 'insights'
   | 'marketplace'
+  | 'stock'
   | 'alerts'
   | 'calculator'
   | 'my-listings'
@@ -33,7 +37,7 @@ interface AppShellProps {
   onSelectTab: (tab: NavTab) => void;
   currentUser: User;
   allUsers: User[];
-  onSelectUser: (user: User) => void;
+  onSelectUser: (user: User) => void | Promise<void>;
   onOpenOnboarding: () => void;
   onRefreshData: () => Promise<void>;
   isRefreshing: boolean;
@@ -56,63 +60,71 @@ export const AppShell: React.FC<AppShellProps> = ({
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [userDropdownOpen, setUserDropdownOpen] = useState(false);
 
+  const { language, toggleLanguage, t } = useLanguage();
+
   const isFarmer = currentUser.role === 'farmer';
 
   const navItems: { id: NavTab; label: string; sindhiLabel: string; icon: React.ReactNode; farmerOnly?: boolean }[] = [
     {
       id: 'overview',
-      label: 'Overview',
-      sindhiLabel: 'جائزو',
+      label: t('nav.overview'),
+      sindhiLabel: 'جائزہ',
       icon: <LayoutDashboard className="w-4 h-4" />,
     },
     {
       id: 'prices',
-      label: 'Crop Prices',
-      sindhiLabel: 'فصلن جا اگهه',
+      label: t('nav.prices'),
+      sindhiLabel: 'فصلوں کے نرخ',
       icon: <TrendingUp className="w-4 h-4" />,
     },
     {
       id: 'insights',
-      label: '14-Day Insights',
-      sindhiLabel: 'مارڪيٽ ڀيٽ',
+      label: t('nav.insights'),
+      sindhiLabel: 'مارکیٹ موازنہ',
       icon: <GitCompare className="w-4 h-4" />,
     },
     {
       id: 'marketplace',
-      label: 'Produce Market',
-      sindhiLabel: 'پيداوار منڊي',
+      label: t('nav.marketplace'),
+      sindhiLabel: 'پیداوار منڈی',
       icon: <Store className="w-4 h-4" />,
     },
     {
+      id: 'stock',
+      label: t('nav.stock'),
+      sindhiLabel: 'اسٹاک اور ذخیرہ',
+      icon: <Boxes className="w-4 h-4" />,
+    },
+    {
       id: 'alerts',
-      label: 'Price Alerts',
-      sindhiLabel: 'اگهه خبرداري',
+      label: t('nav.alerts'),
+      sindhiLabel: 'نرخ الرٹس',
       icon: <Bell className="w-4 h-4" />,
       farmerOnly: true,
     },
     {
       id: 'calculator',
-      label: 'Profit Estimator',
-      sindhiLabel: 'نفعو حساب',
+      label: t('nav.calculator'),
+      sindhiLabel: 'منافع کا تخمینہ',
       icon: <Calculator className="w-4 h-4" />,
     },
     {
       id: 'my-listings',
-      label: 'My Listings',
-      sindhiLabel: 'منهنجا فصل',
+      label: t('nav.myListings'),
+      sindhiLabel: 'میری فصلیں',
       icon: <Layers className="w-4 h-4" />,
       farmerOnly: true,
     },
     {
       id: 'messages',
-      label: 'Messages',
-      sindhiLabel: 'پيغام',
+      label: t('nav.messages'),
+      sindhiLabel: 'پیغامات',
       icon: <MessageSquare className="w-4 h-4" />,
     },
     {
       id: 'ai',
-      label: 'AI Advisory',
-      sindhiLabel: 'زرعي صلاح',
+      label: t('nav.ai'),
+      sindhiLabel: 'زرعی مشورہ',
       icon: <Sparkles className="w-4 h-4" />,
     },
   ];
@@ -127,23 +139,28 @@ export const AppShell: React.FC<AppShellProps> = ({
   const getPageTitle = (tab: NavTab) => {
     switch (tab) {
       case 'overview':
-        return { en: 'Marketplace Intelligence', sd: 'اڄوڪي منڊي صورتحال' };
+        return { title: t('title.overview'), sd: 'روزانہ منڈی کا جائزہ' };
       case 'prices':
-        return { en: 'Daily Mandi Quotations', sd: 'روزانو فصلن جا اگهه' };
+        return { title: t('title.prices'), sd: 'روزانہ منڈی کے نرخ' };
       case 'insights':
-        return { en: '14-Day Price Trends & Comparison', sd: '14 ڏينهن جو رجحان ۽ مارڪيٽ ڀيٽ' };
+        return { title: t('title.insights'), sd: '14 روزہ رجحان اور مارکیٹ موازنہ' };
       case 'marketplace':
-        return { en: 'Sindh Produce Marketplace', sd: 'سنڌ زرعي پيداوار منڊي' };
+        return { title: t('title.marketplace'), sd: 'سندھ زرعی پیداوار منڈی' };
+      case 'stock':
+        return {
+          title: isFarmer ? t('title.stockFarmer') : t('title.stockBuyer'),
+          sd: isFarmer ? 'فارم اسٹاک اور گودام ذخیرہ' : 'خریداری اور کمرشل اسٹاک ذخیرہ',
+        };
       case 'alerts':
-        return { en: 'Price Threshold Alerts', sd: 'اگهه خبرداري الرٽ' };
+        return { title: t('title.alerts'), sd: 'نرخ الرٹ کی حدیں' };
       case 'calculator':
-        return { en: 'Harvest Profit & Scenario Estimator', sd: 'هارويسٽ نفعو تخمينو' };
+        return { title: t('title.calculator'), sd: 'فصل منافع کا تخمینہ' };
       case 'my-listings':
-        return { en: 'Manage Your Produce Batches', sd: 'پنهنجي فصلن جو انتظام' };
+        return { title: t('title.myListings'), sd: 'اپنی فصلوں کی لسٹنگز' };
       case 'messages':
-        return { en: 'Direct Mandi Messages', sd: 'سڌيون پيغام رساني' };
+        return { title: t('title.messages'), sd: 'براہ راست پیغامات' };
       case 'ai':
-        return { en: 'Sindh Agri Advisory AI', sd: 'سنڌ زرعي سمارٽ رهنمائي' };
+        return { title: t('title.ai'), sd: 'سندھ زرعی اسمارٹ رہنمائی' };
     }
   };
 
@@ -167,7 +184,7 @@ export const AppShell: React.FC<AppShellProps> = ({
                 </span>
               </div>
               <p className="text-[11px] text-[#767B70]">
-                Know the market. Grow with confidence.
+                {t('brand.tagline')}
               </p>
             </div>
           </div>
@@ -215,7 +232,7 @@ export const AppShell: React.FC<AppShellProps> = ({
           <div className="bg-white p-3 rounded-xl border border-[#E8E7DF]">
             <div className="flex items-center justify-between mb-1">
               <span className="text-[10px] font-bold uppercase tracking-wider text-[#767B70]">
-                Active Profile
+                {t('user.activeProfile')}
               </span>
               <span className="text-[10px] font-semibold text-[#4A6B42] capitalize bg-[#EEF2E8] px-1.5 py-0.5 rounded">
                 {currentUser.role}
@@ -236,7 +253,7 @@ export const AppShell: React.FC<AppShellProps> = ({
                 className="text-[#4A6B42] hover:text-[#2D452B] text-[11px] font-medium flex items-center gap-1 cursor-pointer transition-colors"
               >
                 <Users className="w-3 h-3" />
-                <span>Switch Profile</span>
+                <span>{t('user.switchProfile')}</span>
               </button>
             </div>
           </div>
@@ -266,7 +283,7 @@ export const AppShell: React.FC<AppShellProps> = ({
 
               {/* Desktop breadcrumb / Page title */}
               <div className="hidden md:flex items-center gap-2 text-xs text-[#767B70]">
-                <span className="font-semibold text-[#2D452B] text-sm">{currentTitle.en}</span>
+                <span className="font-semibold text-[#2D452B] text-sm">{currentTitle.title}</span>
                 <span className="text-[#C5C4BA]" aria-hidden="true">/</span>
                 <span className="font-medium text-[#4A6B42] font-sindhi text-xs">
                   {currentTitle.sd}
@@ -276,6 +293,21 @@ export const AppShell: React.FC<AppShellProps> = ({
 
             {/* Right actions */}
             <div className="flex items-center gap-2.5">
+              {/* Urdu / English language toggle (FR: bilingual platform) */}
+              <button
+                type="button"
+                onClick={toggleLanguage}
+                className={`p-2 sm:px-3 sm:py-1.5 rounded-xl text-xs font-bold border flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                  language === 'ur'
+                    ? 'bg-[#2D452B] text-white border-[#2D452B] hover:bg-[#4A6B42]'
+                    : 'bg-white text-[#2D452B] border-[#E8E7DF] hover:bg-[#FAF9F5]'
+                }`}
+                title={language === 'en' ? 'اردو میں دیکھیں' : 'View in English'}
+              >
+                <Languages className="w-3.5 h-3.5" />
+                <span className={language === 'ur' ? 'font-urdu' : ''}>{t('common.langButton')}</span>
+              </button>
+
               <button
                 type="button"
                 onClick={onRefreshData}
@@ -284,7 +316,7 @@ export const AppShell: React.FC<AppShellProps> = ({
                 title="Refresh latest mandi quotations & evaluate alerts"
               >
                 <RefreshCw className={`w-3.5 h-3.5 text-[#4A6B42] ${isRefreshing ? 'animate-spin' : ''}`} />
-                <span className="hidden sm:inline">Refresh Prices</span>
+                <span className="hidden sm:inline">{t('common.refresh')}</span>
               </button>
 
               {/* Profile button */}
@@ -308,7 +340,7 @@ export const AppShell: React.FC<AppShellProps> = ({
                   <div className="absolute right-0 mt-2 w-56 bg-white rounded-2xl shadow-xl border border-[#E8E7DF] p-2 z-50 animate-in fade-in zoom-in-95 duration-100">
                     <div className="px-2.5 py-1.5 border-b border-[#E8E7DF] mb-1">
                       <div className="text-[10px] font-bold text-[#767B70] uppercase tracking-wider">
-                        Switch Demo Profile
+                        {t('user.switchDemoProfile')}
                       </div>
                     </div>
 
@@ -318,7 +350,9 @@ export const AppShell: React.FC<AppShellProps> = ({
                           key={u.id}
                           type="button"
                           onClick={() => {
-                            onSelectUser(u);
+                            Promise.resolve(onSelectUser(u)).catch(() => {
+                              /* error toast already shown by App.tsx */
+                            });
                             setUserDropdownOpen(false);
                           }}
                           className={`w-full text-left px-2.5 py-1.5 rounded-xl text-xs flex items-center justify-between cursor-pointer ${
@@ -347,7 +381,7 @@ export const AppShell: React.FC<AppShellProps> = ({
                         }}
                         className="w-full text-center text-xs font-semibold text-[#4A6B42] hover:text-[#2D452B] py-1 cursor-pointer"
                       >
-                        Change Role (Farmer / Buyer)
+                        {t('user.changeRole')}
                       </button>
                     </div>
                   </div>
@@ -403,7 +437,7 @@ export const AppShell: React.FC<AppShellProps> = ({
             }`}
           >
             <LayoutDashboard className="w-4 h-4" />
-            <span>Overview</span>
+            <span>{t('nav.overview')}</span>
           </button>
 
           <button
@@ -414,7 +448,7 @@ export const AppShell: React.FC<AppShellProps> = ({
             }`}
           >
             <TrendingUp className="w-4 h-4" />
-            <span>Prices</span>
+            <span>{t('mobile.prices')}</span>
           </button>
 
           <button
@@ -425,7 +459,7 @@ export const AppShell: React.FC<AppShellProps> = ({
             }`}
           >
             <GitCompare className="w-4 h-4" />
-            <span>Trends</span>
+            <span>{t('mobile.trends')}</span>
           </button>
 
           <button
@@ -436,7 +470,7 @@ export const AppShell: React.FC<AppShellProps> = ({
             }`}
           >
             <Store className="w-4 h-4" />
-            <span>Market</span>
+            <span>{t('mobile.market')}</span>
           </button>
 
           {isFarmer ? (
@@ -448,7 +482,7 @@ export const AppShell: React.FC<AppShellProps> = ({
               }`}
             >
               <Bell className="w-4 h-4" />
-              <span>Alerts</span>
+              <span>{t('mobile.alerts')}</span>
               {alertCount > 0 && (
                 <span className="absolute top-1 right-2 w-2 h-2 rounded-full bg-[#186F43]" />
               )}
@@ -462,7 +496,7 @@ export const AppShell: React.FC<AppShellProps> = ({
               }`}
             >
               <Calculator className="w-4 h-4" />
-              <span>Calc</span>
+              <span>{t('mobile.calc')}</span>
             </button>
           )}
         </div>

@@ -10,8 +10,9 @@
   }
 }
 
+.font-urdu,
 .font-sindhi {
-  font-family: 'Noto Naskh Arabic', 'Scheherazade New', serif;
+  font-family: 'Noto Nastaliq Urdu', 'Jameel Noori Nastaleeq', 'Noto Naskh Arabic', 'Scheherazade New', serif;
   direction: rtl;
 }
 

@@ -2,18 +2,18 @@ import { Router, Request, Response, NextFunction } from 'express';
 import rateLimit from 'express-rate-limit';
 import bcrypt from 'bcryptjs';
 import prisma from '../lib/prisma';
-import { signToken } from '../lib/jwt';
+import { signToken, revokeToken } from '../lib/jwt';
 import { RegisterSchema, LoginSchema } from '../lib/validation';
 import { conflictError, unauthorizedError, validationError } from '../lib/errors';
 import { authenticate } from '../middleware/auth';
 
 const router = Router();
 
-// Rate-limit auth endpoints
+// Rate-limit auth endpoints — strict: 10 attempts per 15 minutes
 const authLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 min
-  max: 20,
-  message: { success: false, message: 'Too many requests, please try again later.' },
+  max: 10,
+  message: { success: false, message: 'Too many attempts. Please try again in 15 minutes.' },
   standardHeaders: true,
   legacyHeaders: false,
 });
@@ -121,9 +121,14 @@ router.get('/me', authenticate, async (req: Request, res: Response, next: NextFu
 });
 
 // ── POST /auth/logout ─────────────────────────────────────────
-router.post('/logout', (_req: Request, res: Response) => {
+// Revokes the presented token so it can no longer be used.
+router.post('/logout', authenticate, (req: Request, res: Response) => {
+  const authHeader = req.headers.authorization;
+  const bearer = authHeader?.startsWith('Bearer ') ? authHeader.slice(7) : undefined;
+  const token = bearer || (req.cookies?.token as string | undefined);
+  if (token) revokeToken(token);
   res.clearCookie('token');
-  res.json({ success: true, message: 'Logged out' });
+  res.json({ success: true, message: 'Logged out — session token revoked' });
 });
 
 export default router;

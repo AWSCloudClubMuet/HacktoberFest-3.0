@@ -1,5 +1,4 @@
-import React from 'react';
-import { Crop, Market, PriceRecord, Listing, Alert, User } from '../types';
+import { Crop, Market, PriceRecord, Listing, Alert, User, StockItem } from '../types';
 import { calculateDailyChange } from '../lib/calculations';
 import { formatPKR, formatDate } from '../lib/formatters';
 import { DailyChangeBadge } from '../components/DailyChangeBadge';
@@ -13,6 +12,8 @@ import {
   Bell,
   Calendar,
   Sparkles,
+  Boxes,
+  AlertTriangle,
 } from 'lucide-react';
 
 interface OverviewPageProps {
@@ -21,6 +22,7 @@ interface OverviewPageProps {
   allPrices: PriceRecord[];
   listings: Listing[];
   alerts: Alert[];
+  stockItems?: StockItem[];
   currentUser: User;
   onNavigate: (tab: NavTab, meta?: { cropId?: string; marketId?: string }) => void;
   onOpenListingModal?: () => void;
@@ -33,6 +35,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
   allPrices,
   listings,
   alerts,
+  stockItems,
   currentUser,
   onNavigate,
   onOpenListingModal,
@@ -42,6 +45,19 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
 
   // Primary market for overview: Hyderabad Mandi (baseline)
   const defaultMarket = markets[0] || { id: 'market-hyd', name: 'Hyderabad Mandi', district: 'Hyderabad' };
+
+  // User stock metrics
+  const userStockItems = (stockItems || []).filter((s) => s.userId === currentUser.id);
+  const totalStockValue = userStockItems.reduce((acc, item) => {
+    const cropPrices = allPrices.filter((p) => p.cropId === item.cropId).sort((a, b) => b.date.localeCompare(a.date));
+    const price = cropPrices[0]?.price || 0;
+    return acc + item.quantity * price;
+  }, 0);
+  const lowStockCount = userStockItems.filter(
+    (s) =>
+      s.status === 'low_stock' ||
+      (s.minThreshold !== undefined && s.minThreshold !== null && s.quantity <= s.minThreshold)
+  ).length;
 
   // Calculate daily changes for all crops at default market
   const cropMovements = crops.map((crop) => {
@@ -93,21 +109,33 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
             </div>
 
             <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-[#2D452B]">
-              Bhallay Kare Aaya, {currentUser.displayName}
+              <span className="font-urdu mr-2">خوش آمدید</span>
+              <span>· Welcome, {currentUser.displayName}</span>
             </h2>
             <p className="text-xs sm:text-sm text-[#666B60] mt-2 leading-relaxed">
-              Indicative price intelligence, multi-mandi spreads, and produce discovery for agricultural communities across Sindh.
+              Indicative price intelligence, multi-mandi spreads, produce discovery, and real-time inventory management for agricultural communities across Sindh.
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => onNavigate('stock')}
+              className="bg-[#2D452B] hover:bg-[#4A6B42] text-white px-4 py-2.5 rounded-xl text-xs font-semibold flex items-center gap-2 transition-colors cursor-pointer shadow-xs"
+            >
+              <Boxes className="w-4 h-4" />
+              <span>
+                {isFarmer ? 'Farm Stock' : 'Warehouse Stock'} ({userStockItems.length} Lots)
+              </span>
+            </button>
+
             {isFarmer ? (
               <>
                 {onOpenListingModal && (
                   <button
                     type="button"
                     onClick={onOpenListingModal}
-                    className="bg-[#2D452B] hover:bg-[#4A6B42] text-white px-4 py-2.5 rounded-xl text-xs font-semibold flex items-center gap-2 transition-colors cursor-pointer"
+                    className="bg-[#FAF9F5] hover:bg-[#E8E7DF]/60 text-[#2D452B] border border-[#E8E7DF] px-3.5 py-2.5 rounded-xl text-xs font-semibold flex items-center gap-2 transition-colors cursor-pointer"
                   >
                     <Store className="w-4 h-4" />
                     <span>List Produce</span>
@@ -117,10 +145,10 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
                   <button
                     type="button"
                     onClick={onOpenAlertModal}
-                    className="bg-[#EEF2E8] hover:bg-[#E3EAD9] text-[#2D452B] border border-[#DCE8D3] px-3.5 py-2.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
+                    className="bg-[#EEF2E8] hover:bg-[#E3EAD9] text-[#2D452B] border border-[#DCE8D3] px-3 py-2.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
                   >
                     <Bell className="w-4 h-4 text-[#4A6B42]" />
-                    <span>Set Alert</span>
+                    <span>Alerts</span>
                   </button>
                 )}
               </>
@@ -128,10 +156,10 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
               <button
                 type="button"
                 onClick={() => onNavigate('marketplace')}
-                className="bg-[#2D452B] hover:bg-[#4A6B42] text-white px-4 py-2.5 rounded-xl text-xs font-semibold flex items-center gap-2 transition-colors cursor-pointer"
+                className="bg-[#FAF9F5] hover:bg-[#E8E7DF]/60 text-[#2D452B] border border-[#E8E7DF] px-3.5 py-2.5 rounded-xl text-xs font-semibold flex items-center gap-2 transition-colors cursor-pointer"
               >
                 <Store className="w-4 h-4" />
-                <span>Explore Produce ({availableListings.length} Active)</span>
+                <span>Explore Market ({availableListings.length})</span>
               </button>
             )}
           </div>
@@ -273,10 +301,33 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
       </div>
 
       {/* Feature Access Row */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div
+          onClick={() => onNavigate('stock')}
+          className="bg-white p-5 rounded-2xl border border-[#E8E7DF] hover:border-[#4A6B42] transition-all cursor-pointer group"
+        >
+          <div className="flex items-center gap-2 mb-2">
+            <span className="text-lg">📦</span>
+            <h4 className="font-bold text-sm text-[#2D452B] group-hover:text-[#4A6B42] transition-colors">
+              Stock & Inventory
+            </h4>
+          </div>
+          <p className="text-xs text-[#767B70] leading-relaxed mb-3">
+            {isFarmer
+              ? 'Harvest storage, grain silos, and instant 1-click publishing to market.'
+              : 'Warehouse reserves, purchase costs vs mandi rates, and reorder alerts.'}
+          </p>
+          <div className="text-xs font-semibold text-[#4A6B42] flex items-center justify-between">
+            <span>Manage {userStockItems.length} Lots →</span>
+            <span className="text-[11px] font-bold text-[#2D452B] tabular-nums">
+              {formatPKR(totalStockValue)}
+            </span>
+          </div>
+        </div>
+
         <div
           onClick={() => onNavigate('insights')}
-          className="bg-white p-6 rounded-2xl border border-[#E8E7DF] hover:border-[#4A6B42] transition-all cursor-pointer group"
+          className="bg-white p-5 rounded-2xl border border-[#E8E7DF] hover:border-[#4A6B42] transition-all cursor-pointer group"
         >
           <div className="flex items-center gap-2 mb-2">
             <span className="text-lg">📊</span>
@@ -284,8 +335,8 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
               14-Day Price Charts
             </h4>
           </div>
-          <p className="text-xs text-[#767B70] leading-relaxed mb-4">
-            Chronological daily charts and multi-mandi spread analysis across Hyderabad, Sukkur, and Mirpur Khas.
+          <p className="text-xs text-[#767B70] leading-relaxed mb-3">
+            Daily price trend analysis across Hyderabad, Sukkur, and Mirpur Khas mandis.
           </p>
           <span className="text-xs font-semibold text-[#4A6B42] flex items-center gap-1">
             Compare Markets →
@@ -294,7 +345,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
 
         <div
           onClick={() => onNavigate('marketplace')}
-          className="bg-white p-6 rounded-2xl border border-[#E8E7DF] hover:border-[#4A6B42] transition-all cursor-pointer group"
+          className="bg-white p-5 rounded-2xl border border-[#E8E7DF] hover:border-[#4A6B42] transition-all cursor-pointer group"
         >
           <div className="flex items-center gap-2 mb-2">
             <span className="text-lg">🏪</span>
@@ -302,8 +353,8 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
               Produce Marketplace
             </h4>
           </div>
-          <p className="text-xs text-[#767B70] leading-relaxed mb-4">
-            Direct farmer offers with market-position badges indicating fair market valuations.
+          <p className="text-xs text-[#767B70] leading-relaxed mb-3">
+            Direct farmer offers with market position badges indicating fair valuations.
           </p>
           <span className="text-xs font-semibold text-[#4A6B42] flex items-center gap-1">
             Browse {availableListings.length} Listings →
@@ -312,7 +363,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
 
         <div
           onClick={() => onNavigate('calculator')}
-          className="bg-white p-6 rounded-2xl border border-[#E8E7DF] hover:border-[#4A6B42] transition-all cursor-pointer group"
+          className="bg-white p-5 rounded-2xl border border-[#E8E7DF] hover:border-[#4A6B42] transition-all cursor-pointer group"
         >
           <div className="flex items-center gap-2 mb-2">
             <span className="text-lg">🧮</span>
@@ -320,11 +371,11 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
               Profit Estimator
             </h4>
           </div>
-          <p className="text-xs text-[#767B70] leading-relaxed mb-4">
-            Calculate gross harvest revenue, total production expenses, and simulate ±20% price fluctuations.
+          <p className="text-xs text-[#767B70] leading-relaxed mb-3">
+            Gross harvest revenue, production costs, and simulate ±20% price fluctuations.
           </p>
           <span className="text-xs font-semibold text-[#4A6B42] flex items-center gap-1">
-            Calculate Returns →
+            Estimate Returns →
           </span>
         </div>
       </div>

@@ -1,6 +1,8 @@
 import React, { useState, useCallback, useRef, useEffect } from 'react';
 import { User } from '../types';
 import { askAI, USE_BACKEND } from '../lib/api';
+import { escapeHtml } from '../lib/sanitize';
+import { useLanguage } from '../context/LanguageContext';
 import { X, Bot, Send, Sparkles, RefreshCw, AlertCircle } from 'lucide-react';
 
 interface Message {
@@ -34,6 +36,7 @@ export const AiAssistantPanel: React.FC<AiAssistantPanelProps> = ({
   listingId,
   onClose,
 }) => {
+  const { language, t } = useLanguage();
   const [messages, setMessages] = useState<Message[]>([
     {
       id: 'welcome',
@@ -61,7 +64,9 @@ export const AiAssistantPanel: React.FC<AiAssistantPanelProps> = ({
     setError(null);
 
     try {
-      const response = await askAI(text.trim(), { cropId, marketId, listingId });
+      // Pass the active UI language so Gemini answers in Urdu (اردو)
+      // or Roman Urdu when the user prefers it.
+      const response = await askAI(text.trim(), { cropId, marketId, listingId }, language);
       const aiMsg: Message = { id: `a-${Date.now()}`, role: 'assistant', text: response, timestamp: new Date() };
       setMessages((prev) => [...prev, aiMsg]);
     } catch (err) {
@@ -71,7 +76,7 @@ export const AiAssistantPanel: React.FC<AiAssistantPanelProps> = ({
       setIsLoading(false);
       inputRef.current?.focus();
     }
-  }, [isLoading, cropId, marketId, listingId]);
+  }, [isLoading, cropId, marketId, listingId, language]);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -86,8 +91,8 @@ export const AiAssistantPanel: React.FC<AiAssistantPanelProps> = ({
   };
 
   const formatText = (text: string) => {
-    // Simple markdown-like formatting
-    return text
+    // XSS-safe: escape all HTML first, then apply markdown-like formatting
+    return escapeHtml(text)
       .replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>')
       .replace(/\*(.*?)\*/g, '<em>$1</em>')
       .replace(/\n/g, '<br/>');
@@ -103,11 +108,11 @@ export const AiAssistantPanel: React.FC<AiAssistantPanelProps> = ({
           </div>
           <div>
             <div className="font-semibold text-sm text-[#2D452B] flex items-center gap-1.5">
-              AI Market Assistant
+              {t('ai.title')}
               <Sparkles className="w-3 h-3 text-[#4A6B42]" />
             </div>
             <div className="text-[11px] text-[#767B70]">
-              {USE_BACKEND ? 'Powered by Gemini · Sample data only' : 'Backend required'}
+              {USE_BACKEND ? t('ai.powered') : t('ai.backendRequired')}
             </div>
           </div>
         </div>
@@ -122,7 +127,7 @@ export const AiAssistantPanel: React.FC<AiAssistantPanelProps> = ({
       {/* Demo data banner */}
       <div className="px-4 py-2 bg-amber-50 border-b border-amber-100 text-[11px] text-amber-700 flex items-center gap-1.5 shrink-0">
         <AlertCircle className="w-3 h-3 shrink-0" />
-        <span>AI responses use <strong>sample demo prices only</strong> — not live market data.</span>
+        <span>{t('ai.demoBanner')}</span>
       </div>
 
       {/* Messages */}
@@ -153,7 +158,7 @@ export const AiAssistantPanel: React.FC<AiAssistantPanelProps> = ({
             <div className="bg-white border border-[#E8E7DF] rounded-2xl rounded-bl-md px-4 py-3 shadow-sm">
               <div className="flex items-center gap-2 text-[#767B70]">
                 <RefreshCw className="w-3 h-3 animate-spin text-[#4A6B42]" />
-                <span className="text-xs">Thinking...</span>
+                <span className="text-xs">{t('ai.thinking')}</span>
               </div>
             </div>
           </div>
@@ -167,7 +172,7 @@ export const AiAssistantPanel: React.FC<AiAssistantPanelProps> = ({
                 onClick={() => setError(null)}
                 className="text-[11px] text-red-600 underline mt-1 cursor-pointer"
               >
-                Dismiss
+                {t('ai.dismiss')}
               </button>
             </div>
           </div>
@@ -179,7 +184,7 @@ export const AiAssistantPanel: React.FC<AiAssistantPanelProps> = ({
       {/* Suggested prompts */}
       {messages.length <= 1 && (
         <div className="px-4 pb-2 shrink-0">
-          <p className="text-[10px] text-[#767B70] mb-2 font-medium uppercase tracking-wider">Suggested questions</p>
+          <p className="text-[10px] text-[#767B70] mb-2 font-medium uppercase tracking-wider">{t('ai.suggested')}</p>
           <div className="flex flex-wrap gap-1.5">
             {SUGGESTED_PROMPTS.slice(0, 4).map((prompt) => (
               <button
@@ -202,7 +207,7 @@ export const AiAssistantPanel: React.FC<AiAssistantPanelProps> = ({
             value={input}
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={handleKeyDown}
-            placeholder="Ask about prices, markets, listings..."
+            placeholder={t('ai.placeholder')}
             rows={1}
             className="flex-1 resize-none text-xs border border-[#E8E7DF] rounded-xl px-3 py-2.5 text-[#2F332C] placeholder-[#9CA0A0] focus:outline-none focus:ring-2 focus:ring-[#4A6B42] focus:border-transparent bg-[#FAF9F5] min-h-[40px] max-h-[120px]"
             style={{ height: 'auto' }}
@@ -221,7 +226,7 @@ export const AiAssistantPanel: React.FC<AiAssistantPanelProps> = ({
           </button>
         </div>
         <p className="text-[10px] text-[#9CA0A0] mt-1.5">
-          Press Enter to send · Shift+Enter for new line
+          {t('ai.sendHint')}
         </p>
       </form>
     </div>

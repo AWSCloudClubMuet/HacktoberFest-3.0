@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { Info, RotateCcw, Check } from 'lucide-react';
+import { useLanguage } from '../context/LanguageContext';
 
 interface DemoBannerProps {
   onResetData: () => Promise<void>;
@@ -7,6 +8,7 @@ interface DemoBannerProps {
 }
 
 export const DemoBanner: React.FC<DemoBannerProps> = ({ onResetData, lastRefreshedAt }) => {
+  const { t } = useLanguage();
   const [isResetting, setIsResetting] = useState(false);
   const [resetSuccess, setResetSuccess] = useState(false);
   const [showInfoModal, setShowInfoModal] = useState(false);
@@ -27,22 +29,22 @@ export const DemoBanner: React.FC<DemoBannerProps> = ({ onResetData, lastRefresh
         <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <span className="font-semibold text-[#2D452B] tracking-wider uppercase text-[10px]">
-              Demo Mode
+              {t('banner.demoMode')}
             </span>
             <span className="text-[#C5C4BA]" aria-hidden="true">·</span>
             <span className="font-medium text-[#2F332C]">
-              Sample demo prices — not live market data.
+              {t('banner.disclaimer')}
             </span>
             <span className="text-[#C5C4BA] hidden md:inline" aria-hidden="true">·</span>
             <span className="hidden md:inline text-[#767B70]">
-              Simulated agricultural quotations for Hyderabad, Sukkur & Mirpur Khas.
+              {t('banner.simulated')}
             </span>
           </div>
 
           <div className="flex items-center gap-3">
             {lastRefreshedAt && (
               <span className="text-[#767B70] hidden sm:inline tabular-nums">
-                Synced {lastRefreshedAt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                {t('banner.synced')} {lastRefreshedAt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
               </span>
             )}
             <button
@@ -50,7 +52,7 @@ export const DemoBanner: React.FC<DemoBannerProps> = ({ onResetData, lastRefresh
               className="text-[#4A6B42] hover:text-[#2D452B] font-medium flex items-center gap-1 cursor-pointer transition-colors"
             >
               <Info className="w-3 h-3" />
-              <span>Dataset Spec</span>
+              <span>{t('banner.datasetSpec')}</span>
             </button>
             <button
               onClick={handleReset}
@@ -61,12 +63,12 @@ export const DemoBanner: React.FC<DemoBannerProps> = ({ onResetData, lastRefresh
               {resetSuccess ? (
                 <>
                   <Check className="w-3 h-3 text-[#1B7F4B]" />
-                  <span>Reset Done</span>
+                  <span>{t('banner.resetDone')}</span>
                 </>
               ) : (
                 <>
                   <RotateCcw className={`w-3 h-3 text-[#4A6B42] ${isResetting ? 'animate-spin' : ''}`} />
-                  <span>Reset Seed</span>
+                  <span>{t('banner.resetSeed')}</span>
                 </>
               )}
             </button>
@@ -115,7 +117,7 @@ export const DemoBanner: React.FC<DemoBannerProps> = ({ onResetData, lastRefresh
                 onClick={() => setShowInfoModal(false)}
                 className="bg-[#2D452B] text-white px-4 py-2 rounded-xl text-xs font-semibold hover:bg-[#4A6B42] transition-colors cursor-pointer"
               >
-                Close
+                {t('banner.close')}
               </button>
             </div>
           </div>

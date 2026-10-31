@@ -1,10 +1,19 @@
 // ============================================================
-// Frontend API service — connects to saa-wak Express backend
-// Falls back to localStorage seed data when VITE_API_BASE_URL is empty
+// Frontend API service — connects to saa-wak Express backend.
+//
+// When VITE_API_BASE_URL is configured the backend (PostgreSQL)
+// is the SINGLE SOURCE OF TRUTH: requests never fall back to
+// localStorage. Network failures surface as global toasts, and
+// a 401 clears the session and dispatches a global auth-expired
+// event instead of silently dropping state.
+//
+// The localStorage adapter below only runs in offline demo mode
+// (no VITE_API_BASE_URL configured).
 // ============================================================
-import { User, Crop, Market, PriceRecord, Listing, Alert } from '../types';
+import { User, Crop, Market, PriceRecord, Listing, Alert, StockItem } from '../types';
 import {
   loadUsers,
+  saveUsers,
   loadCrops,
   loadMarkets,
   loadPrices,
@@ -12,13 +21,43 @@ import {
   saveListings,
   loadAlerts,
   saveAlerts,
+  loadStockItems,
+  saveStockItems,
   getActiveUserId,
   setActiveUserId,
   resetAllToSeedData,
 } from './storage';
+import { buildLatestPriceMap, evaluateAlert } from './alertEvaluation';
 
 export const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '');
 export const USE_BACKEND = Boolean(API_BASE_URL);
+
+// ── Global toast bus (network failures → banner, never silent) ──
+export type ToastType = 'success' | 'error' | 'info';
+let toastListener: ((type: ToastType, text: string) => void) | null = null;
+
+export function registerToastListener(fn: ((type: ToastType, text: string) => void) | null) {
+  toastListener = fn;
+}
+
+function notifyToast(type: ToastType, text: string) {
+  if (toastListener) toastListener(type, text);
+}
+
+let lastNetworkToastAt = 0;
+function notifyNetworkFailure() {
+  const now = Date.now();
+  if (now - lastNetworkToastAt < 8000) return; // debounce repeated failures
+  lastNetworkToastAt = now;
+  notifyToast('error', 'Cannot reach the saa-wak server. Check your connection and retry.');
+}
+
+// ── Global auth-expired event (consumed by App.tsx) ──────────
+export const AUTH_EXPIRED_EVENT = 'saawak:auth-expired';
+
+function emitAuthExpired() {
+  window.dispatchEvent(new Event(AUTH_EXPIRED_EVENT));
+}
 
 // ── Auth token management ─────────────────────────────────────
 let _authToken: string | null = null;
@@ -66,26 +105,36 @@ async function request<T>(endpoint: string, options: RequestInit = {}): Promise<
     headers['Authorization'] = `Bearer ${token}`;
   }
 
+  let response: Response;
   try {
-    const response = await fetch(url, { ...options, headers, credentials: 'include' });
-
-    if (!response.ok) {
-      let errorBody: { message?: string } | string | null = null;
-      try { errorBody = await response.json(); } catch { errorBody = await response.text(); }
-      const msg = (typeof errorBody === 'object' && errorBody?.message) || `HTTP ${response.status}`;
-      throw new ApiError(msg, response.status, errorBody);
-    }
-
-    // Handle 204 No Content
-    if (response.status === 204) return undefined as T;
-
-    const data = await response.json();
-    // Backend wraps in { success, data } — unwrap automatically
-    return (data?.data !== undefined ? data.data : data) as T;
+    response = await fetch(url, { ...options, headers, credentials: 'include' });
   } catch (err) {
-    if (err instanceof ApiError) throw err;
-    throw new ApiError((err as Error)?.message || 'Network request failed', 0, err);
+    // Network-level failure: surface globally, never fall back to localStorage
+    notifyNetworkFailure();
+    throw new ApiError('Network request failed — backend unreachable', 0, err);
   }
+
+  // 401 on any authenticated call: clear the stale session and let the
+  // app re-open onboarding instead of silently desyncing state.
+  const isAuthEndpoint = endpoint.startsWith('/auth/login') || endpoint.startsWith('/auth/register');
+  if (response.status === 401 && !isAuthEndpoint) {
+    setAuthToken(null);
+    emitAuthExpired();
+  }
+
+  if (!response.ok) {
+    let errorBody: { message?: string } | string | null = null;
+    try { errorBody = await response.json(); } catch { errorBody = await response.text(); }
+    const msg = (typeof errorBody === 'object' && errorBody?.message) || `HTTP ${response.status}`;
+    throw new ApiError(msg, response.status, errorBody);
+  }
+
+  // Handle 204 No Content
+  if (response.status === 204) return undefined as T;
+
+  const data = await response.json();
+  // Backend wraps in { success, data } — unwrap automatically
+  return (data?.data !== undefined ? data.data : data) as T;
 }
 
 const LOCAL_DELAY_MS = 80;
@@ -118,34 +167,76 @@ export async function register(data: {
   district: string;
   phone?: string;
 }): Promise<AuthResult> {
-  const result = await request<AuthResult>('/auth/register', {
-    method: 'POST',
-    body: JSON.stringify(data),
-  });
-  setAuthToken(result.token);
-  return result;
+  if (USE_BACKEND) {
+    const result = await request<AuthResult>('/auth/register', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+    setAuthToken(result.token);
+    return result;
+  }
+
+  // Local-only path (offline demo mode)
+  await delay(LOCAL_DELAY_MS);
+  const localUser: User = {
+    id: `usr_${Date.now()}`,
+    displayName: data.displayName,
+    role: data.role,
+    district: data.district,
+    phone: data.phone || '0300-0000000',
+    createdAt: new Date().toISOString(),
+    joinedDate: new Date().toISOString().split('T')[0],
+  };
+  const existing = loadUsers();
+  saveUsers([localUser, ...existing]);
+  return {
+    token: `local_token_${Date.now()}`,
+    user: { ...localUser, email: data.email },
+  };
 }
 
 export async function login(email: string, password: string): Promise<AuthResult> {
-  const raw = await request<{ token: string; user: User & { email: string } }>('/auth/login', {
-    method: 'POST',
-    body: JSON.stringify({ email, password }),
-  });
-  setAuthToken(raw.token);
-  return raw;
+  if (USE_BACKEND) {
+    const raw = await request<{ token: string; user: User & { email: string } }>('/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ email, password }),
+    });
+    setAuthToken(raw.token);
+    return raw;
+  }
+
+  // Local-only path (offline demo mode)
+  await delay(LOCAL_DELAY_MS);
+  const existing = loadUsers();
+  const found = existing.find(
+    (u) => (u as any).email === email || u.displayName.toLowerCase().includes(email.split('@')[0].toLowerCase())
+  ) || existing[0];
+
+  return {
+    token: `local_token_${Date.now()}`,
+    user: { ...found, email: (found as any).email || email },
+  };
 }
 
-export async function ensureDemoAuth(): Promise<void> {
-  if (!USE_BACKEND || getAuthToken()) return;
+/**
+ * Bootstraps a valid backend JWT when the app starts in backend mode:
+ * signs in as the primary demo farmer so all subsequent reads are
+ * server-authenticated. Never falls back to localStorage.
+ */
+export async function ensureDemoAuth(): Promise<boolean> {
+  if (!USE_BACKEND || getAuthToken()) return true;
   try {
     await login('farmer.ali@demo.saawak', 'Demo@1234');
+    return true;
   } catch (err) {
     console.warn('Auto demo auth warning:', err);
+    notifyToast('info', 'Automatic demo sign-in failed — pick a demo profile to continue.');
+    return false;
   }
 }
 
 export async function logout(): Promise<void> {
-  if (USE_BACKEND) {
+  if (USE_BACKEND && getAuthToken()) {
     try { await request<void>('/auth/logout', { method: 'POST' }); } catch { /* ignore */ }
   }
   setAuthToken(null);
@@ -153,11 +244,7 @@ export async function logout(): Promise<void> {
 
 export async function getMe(): Promise<(User & { email: string }) | null> {
   if (!USE_BACKEND || !getAuthToken()) return null;
-  try {
-    return await request<User & { email: string }>('/auth/me');
-  } catch {
-    return null;
-  }
+  return request<User & { email: string }>('/auth/me');
 }
 
 // ============================================================
@@ -175,8 +262,9 @@ export async function getUsers(): Promise<User[]> {
 export async function getCurrentUser(): Promise<User> {
   if (USE_BACKEND) {
     const me = await getMe();
-    if (me && (me as any).displayName) return me;
+    if (me && (me as any).displayName) return me as unknown as User;
     if (me && (me as any).user) return (me as any).user;
+    throw new ApiError('Not authenticated', 401);
   }
   const users = loadUsers();
   const activeId = getActiveUserId();
@@ -287,8 +375,7 @@ export async function getListings(filters?: ListingFilterParams): Promise<Listin
 
 export async function getListingById(id: string): Promise<Listing | null> {
   if (USE_BACKEND) {
-    try { return await request<Listing>(`/listings/${encodeURIComponent(id)}`); }
-    catch { return null; }
+    return request<Listing>(`/listings/${encodeURIComponent(id)}`);
   }
   await delay(LOCAL_DELAY_MS);
   return loadListings().find((l) => l.id === id) || null;
@@ -332,18 +419,14 @@ export async function deleteListing(id: string): Promise<boolean> {
 // ALERTS
 // ============================================================
 
-export async function getAlerts(userId?: string): Promise<Alert[]> {
+export async function getAlerts(_userId?: string): Promise<Alert[]> {
   if (USE_BACKEND) {
     if (!getAuthToken()) return [];
-    try {
-      return await request<Alert[]>('/alerts');
-    } catch {
-      return [];
-    }
+    return request<Alert[]>('/alerts');
   }
   await delay(LOCAL_DELAY_MS);
   let list = loadAlerts();
-  if (userId) list = list.filter((a) => a.userId === userId);
+  if (_userId) list = list.filter((a) => a.userId === _userId);
   return list.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }
 
@@ -381,40 +464,48 @@ export async function deleteAlert(id: string): Promise<boolean> {
   return true;
 }
 
+/**
+ * FR-04 evaluation engine.
+ * Dedup via lastTriggeredAt: a continuously-met condition notifies once;
+ * it only re-notifies after the condition cleared and is met again.
+ * In backend mode the evaluation state is persisted per-alert via PATCH.
+ */
 export async function evaluateAlerts(
-  userId?: string,
+  _userId?: string,
   existingAlerts?: Alert[],
   existingPrices?: PriceRecord[]
 ): Promise<{ alerts: Alert[]; triggeredCount: number }> {
   const alerts = existingAlerts || (await getAlerts());
   const prices = existingPrices || (await getPrices());
 
-  const latestPriceMap = new Map<string, PriceRecord>();
-  prices.forEach((p) => {
-    const key = `${p.cropId}_${p.marketId}`;
-    const ex = latestPriceMap.get(key);
-    if (!ex || p.date.localeCompare(ex.date) > 0) latestPriceMap.set(key, p);
-  });
-
-  let triggeredCount = 0;
+  const latestPriceMap = buildLatestPriceMap(prices);
   const now = new Date().toISOString();
 
-  const evaluated = alerts.map((alert) => {
-    if (!alert.isEnabled) return alert;
-    const key = `${alert.cropId}_${alert.marketId}`;
-    const rec = latestPriceMap.get(key);
-    if (!rec) return alert;
-    const cp = rec.price;
-    const isTriggered = (alert.condition === 'above' && cp >= alert.targetPrice) || (alert.condition === 'below' && cp <= alert.targetPrice);
-    if (isTriggered && (!userId || alert.userId === userId)) triggeredCount++;
-    return {
-      ...alert,
-      lastEvaluatedPrice: cp,
-      lastTriggeredAt: isTriggered ? now : alert.lastTriggeredAt,
-    };
-  });
+  const results = alerts.map((alert) => evaluateAlert(alert, latestPriceMap, now));
+  const evaluated = results.map((r) => r.alert);
+  const triggeredCount = results.filter((r) => r.newlyTriggered).length;
 
-  if (!USE_BACKEND) saveAlerts(evaluated);
+  if (!USE_BACKEND) {
+    saveAlerts(evaluated);
+    return { alerts: evaluated, triggeredCount };
+  }
+
+  // Persist changed evaluation state (dedup markers) to PostgreSQL.
+  await Promise.all(
+    results
+      .filter((r) => r.changed)
+      .map((r) =>
+        updateAlert(r.alert.id, {
+          lastEvaluatedPrice: r.alert.lastEvaluatedPrice ?? null,
+          lastTriggeredAt: r.alert.lastTriggeredAt ?? null,
+        }).catch((err) => {
+          // Network failures already surface via the global toast in request()
+          console.warn('Alert evaluation persistence failed:', err);
+          return r.alert;
+        })
+      )
+  );
+
   return { alerts: evaluated, triggeredCount };
 }
 
@@ -422,13 +513,17 @@ export async function evaluateAlerts(
 // AI ASSISTANT
 // ============================================================
 
-export async function askAI(message: string, context?: { cropId?: string; marketId?: string; listingId?: string }): Promise<string> {
+export async function askAI(
+  message: string,
+  context?: { cropId?: string; marketId?: string; listingId?: string },
+  language: 'en' | 'ur' = 'en'
+): Promise<string> {
   if (!USE_BACKEND) {
     return 'AI assistant requires the backend to be running. Please configure VITE_API_BASE_URL in your .env file.';
   }
   const result = await request<{ response: string; disclaimer: string }>('/ai/chat', {
     method: 'POST',
-    body: JSON.stringify({ message, context }),
+    body: JSON.stringify({ message, context, language }),
   });
   return result.response;
 }
@@ -489,10 +584,135 @@ export async function markConversationRead(conversationId: string): Promise<void
 }
 
 // ============================================================
+// STOCK & INVENTORY (Farmer-managed; buyers are view-only)
+// ============================================================
+
+export async function getStockItems(_userId?: string): Promise<StockItem[]> {
+  if (USE_BACKEND) {
+    // Backend scopes stock to the authenticated user — no userId query
+    return request<StockItem[]>('/stock');
+  }
+  await delay(LOCAL_DELAY_MS);
+  const items = loadStockItems();
+  return _userId ? items.filter((s) => s.userId === _userId) : items;
+}
+
+export async function createStockItem(
+  data: Omit<StockItem, 'id' | 'createdAt' | 'updatedAt'>
+): Promise<StockItem> {
+  if (USE_BACKEND) {
+    return request<StockItem>('/stock', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  }
+  await delay(LOCAL_DELAY_MS);
+  const now = new Date().toISOString();
+  const newItem: StockItem = {
+    ...data,
+    id: `stock-${Date.now()}`,
+    status: (data.minThreshold && data.quantity <= data.minThreshold) ? 'low_stock' : (data.status || 'in_storage'),
+    createdAt: now,
+    updatedAt: now,
+  };
+  const items = loadStockItems();
+  saveStockItems([newItem, ...items]);
+  return newItem;
+}
+
+export async function updateStockItem(
+  id: string,
+  updates: Partial<Omit<StockItem, 'id' | 'createdAt'>>
+): Promise<StockItem> {
+  if (USE_BACKEND) {
+    return request<StockItem>(`/stock/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(updates),
+    });
+  }
+  await delay(LOCAL_DELAY_MS);
+  const items = loadStockItems();
+  const existing = items.find((s) => s.id === id);
+  if (!existing) throw new ApiError(`Stock item not found: ${id}`, 404);
+
+  const updatedQty = updates.quantity !== undefined ? updates.quantity : existing.quantity;
+  const threshold = updates.minThreshold !== undefined ? updates.minThreshold : existing.minThreshold;
+  let status = updates.status || existing.status;
+  if (threshold !== undefined && threshold !== null) {
+    if (updatedQty <= threshold) status = 'low_stock';
+    else if (status === 'low_stock' && updatedQty > threshold) status = 'in_storage';
+  }
+
+  const updated: StockItem = {
+    ...existing,
+    ...updates,
+    status,
+    updatedAt: new Date().toISOString(),
+  };
+  saveStockItems(items.map((s) => (s.id === id ? updated : s)));
+  return updated;
+}
+
+export async function adjustStockQuantity(
+  id: string,
+  delta: number,
+  reason: string,
+  notes?: string
+): Promise<StockItem> {
+  if (USE_BACKEND) {
+    return request<StockItem>(`/stock/${id}/adjust`, {
+      method: 'POST',
+      body: JSON.stringify({ delta, reason, notes }),
+    });
+  }
+  await delay(LOCAL_DELAY_MS);
+  const items = loadStockItems();
+  const existing = items.find((s) => s.id === id);
+  if (!existing) throw new ApiError(`Stock item not found: ${id}`, 404);
+
+  const newQty = Math.max(0, existing.quantity + delta);
+  const threshold = existing.minThreshold;
+  let newStatus = existing.status;
+  if (threshold !== undefined && threshold !== null && newQty <= threshold) {
+    newStatus = 'low_stock';
+  } else if (existing.status === 'low_stock' && threshold !== undefined && threshold !== null && newQty > threshold) {
+    newStatus = 'in_storage';
+  } else if (newQty === 0) {
+    newStatus = 'dispatched';
+  }
+
+  const appendNote = notes || reason ? `[Adjust ${delta > 0 ? '+' : ''}${delta}: ${reason}${notes ? ` - ${notes}` : ''}]` : undefined;
+  const finalNotes = appendNote ? (existing.notes ? `${existing.notes}\n${appendNote}` : appendNote) : existing.notes;
+
+  const updated: StockItem = {
+    ...existing,
+    quantity: newQty,
+    status: newStatus,
+    notes: finalNotes,
+    updatedAt: new Date().toISOString(),
+  };
+  saveStockItems(items.map((s) => (s.id === id ? updated : s)));
+  return updated;
+}
+
+export async function deleteStockItem(id: string): Promise<void> {
+  if (USE_BACKEND) {
+    await request<void>(`/stock/${id}`, { method: 'DELETE' });
+    return;
+  }
+  await delay(LOCAL_DELAY_MS);
+  const items = loadStockItems();
+  saveStockItems(items.filter((s) => s.id !== id));
+}
+
+// ============================================================
 // MISC
 // ============================================================
 
 export async function resetDatabase(): Promise<void> {
+  if (USE_BACKEND) {
+    throw new ApiError('Reset Seed is only available in offline demo mode.', 400);
+  }
   await delay(LOCAL_DELAY_MS);
   resetAllToSeedData();
 }

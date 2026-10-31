@@ -8,12 +8,14 @@ export interface User {
   phone?: string;
   avatarSeed?: string;
   createdAt: string;
+  joinedDate?: string;
 }
 
 export interface Crop {
   id: string;
   name: string;
   sindhiName?: string;
+  urduName?: string;
   category: 'Grains' | 'Cash Crops' | 'Vegetables' | 'Fruits' | 'Spices';
   unit: string; // e.g. "PKR per 40 kg"
   symbol: string; // tasteful minimal fruit/vegetable symbol
@@ -25,6 +27,7 @@ export interface Market {
   id: string;
   name: string;
   sindhiName?: string;
+  urduName?: string;
   district: string;
   province: string;
   isActive: boolean;
@@ -107,3 +110,35 @@ export interface ProfitCalculationResult {
   marginPercent: number | null;
   differenceOutcome: number;
 }
+
+export type StockStatus = 'in_storage' | 'low_stock' | 'reserved' | 'dispatched';
+
+export interface StockItem {
+  id: string;
+  userId: string;
+  cropId: string;
+  quantity: number;
+  initialQuantity?: number;
+  unit: string;
+  grade: 'Grade A' | 'Grade B' | 'Export Quality' | 'Standard';
+  storageLocation: string;
+  storedDate: string; // YYYY-MM-DD
+  costPerUnit?: number; // Cost of production (farmer) or purchase price (buyer) in PKR
+  minThreshold?: number; // Safety / reorder threshold
+  status: StockStatus;
+  lotNumber?: string;
+  notes?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface StockAdjustment {
+  id: string;
+  stockItemId: string;
+  changeAmount: number; // positive for addition, negative for reduction
+  newQuantity: number;
+  reason: 'harvest_arrival' | 'procurement' | 'sale' | 'dispatch' | 'spoilage_loss' | 'correction';
+  notes?: string;
+  date: string;
+}
+

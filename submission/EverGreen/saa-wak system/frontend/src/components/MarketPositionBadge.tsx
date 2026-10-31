@@ -54,7 +54,7 @@ export const MarketPositionBadge: React.FC<MarketPositionBadgeProps> = ({
       title="No comparable market price found for today"
     >
       <HelpCircle className="w-3 h-3 text-[#767B70]" />
-      <span>Comparison unavailable</span>
+      <span>{label || 'Market comparison unavailable'}</span>
     </span>
   );
 };

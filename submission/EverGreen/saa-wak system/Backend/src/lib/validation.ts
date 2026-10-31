@@ -1,7 +1,13 @@
 // ============================================================
 // Zod validation schemas for all API request bodies
+// All free-text fields are sanitized against XSS on input
 // ============================================================
 import { z } from 'zod';
+import { sanitizeText } from './sanitize';
+
+/** Sanitizes a string field against XSS (script tags, event handlers, js: URLs). */
+const cleanText = (max = 4000) => z.string().max(max).transform((v) => sanitizeText(v));
+const cleanShort = (max = 200) => z.string().max(max).transform((v) => sanitizeText(v));
 
 // ── Auth ──────────────────────────────────────────────────
 export const RegisterSchema = z.object({
@@ -23,12 +29,12 @@ export const CreateListingSchema = z.object({
   cropId: z.string().min(1, 'Crop is required'),
   marketId: z.string().min(1, 'Market is required'),
   quantity: z.number().positive('Quantity must be > 0'),
-  unit: z.string().min(1),
+  unit: z.string().min(1).max(60),
   grade: z.enum(['GradeA', 'GradeB', 'ExportQuality', 'Standard']),
-  askingPricePerUnit: z.number().nonnegative('Price must be >= 0'),
-  district: z.string().min(1),
-  description: z.string().max(1000).optional(),
-  contactMethod: z.string().max(200).optional(),
+  askingPricePerUnit: z.number().positive('Price must be positive'),
+  district: z.string().min(1).max(80),
+  description: cleanText(1000).optional(),
+  contactMethod: cleanShort(200).optional(),
   status: z.enum(['available', 'reserved', 'sold']).default('available'),
 });
 
@@ -51,7 +57,7 @@ export const UpdateAlertSchema = z.object({
 
 // ── Messages ─────────────────────────────────────────────
 export const SendMessageSchema = z.object({
-  text: z.string().min(1, 'Message cannot be empty').max(4000, 'Message too long'),
+  text: cleanText(4000).refine((v) => v.length > 0, 'Message cannot be empty'),
 });
 
 export const CreateConversationSchema = z.object({
@@ -62,7 +68,8 @@ export const CreateConversationSchema = z.object({
 
 // ── AI ───────────────────────────────────────────────────
 export const AiQuerySchema = z.object({
-  message: z.string().min(1).max(2000, 'Message too long'),
+  message: cleanText(2000).refine((v) => v.length > 0, 'Message cannot be empty'),
+  language: z.enum(['en', 'ur']).optional(),
   context: z
     .object({
       cropId: z.string().optional(),
@@ -95,3 +102,35 @@ export const ListingQuerySchema = z.object({
   sortBy: z.enum(['createdAt', 'askingPricePerUnit', 'quantity']).default('createdAt'),
   sortOrder: z.enum(['asc', 'desc']).default('desc'),
 });
+
+// ── Stock ─────────────────────────────────────────────────
+export const CreateStockItemSchema = z.object({
+  cropId: z.string().min(1, 'Crop is required'),
+  quantity: z.number().positive('Quantity must be > 0'),
+  initialQuantity: z.number().positive().optional(),
+  unit: z.string().max(60).default('PKR per 40 kg'),
+  grade: z.enum(['GradeA', 'GradeB', 'ExportQuality', 'Standard']).default('Standard'),
+  storageLocation: cleanText(200).refine((v) => v.length > 0, 'Storage location is required'),
+  storedDate: z.string().optional(),
+  costPerUnit: z.number().nonnegative().optional(),
+  minThreshold: z.number().nonnegative().optional(),
+  status: z.enum(['in_storage', 'low_stock', 'reserved', 'dispatched']).default('in_storage'),
+  lotNumber: cleanShort(60).optional(),
+  notes: cleanText(1000).optional(),
+});
+
+export const UpdateStockItemSchema = CreateStockItemSchema.partial();
+
+export const StockQuerySchema = z.object({
+  userId: z.string().optional(),
+  cropId: z.string().optional(),
+});
+
+export const AdjustStockSchema = z.object({
+  delta: z.number().finite('Delta must be a finite number'),
+  reason: z
+    .enum(['harvest_arrival', 'procurement', 'sale', 'dispatch', 'spoilage_loss', 'correction'])
+    .default('correction'),
+  notes: cleanText(500).optional(),
+});
+
