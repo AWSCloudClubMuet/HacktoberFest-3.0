@@ -16,7 +16,6 @@ Description: This is my practice project for HacktoberFest 3.0. I am learning Gi
 ## Setup Instructions
 1. Clone this repository
 2. Open the project folder in VS Code
-3. Open index.html in your browser
 
 ## Project: TuneWave Music Player (Issue #13)
 
@@ -29,3 +28,4 @@ A music player core built with Data Structures in Python.
 ### How to Run
 ```bash
 python submission/team-alizah/tunewave_app.py
+```
